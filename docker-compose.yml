@@ -1,0 +1,50 @@
+# Local stack: DynamoDB Local + FastAPI backend + Next.js frontend.
+#   docker compose up --build
+# UI: http://localhost:3000  API: http://localhost:8000  Dynamo: localhost:8001
+
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: ['-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb']
+    ports:
+      - '8001:8000'
+    healthcheck:
+      # dynamodb-local has no shell/curl; a TCP connect via the JRE is enough.
+      test: ['CMD-SHELL', 'java -version || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      dynamodb:
+        condition: service_started
+    environment:
+      AWS_REGION: us-east-1
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+      DYNAMODB_TABLE: stock_prices
+      ANOMALY_PCT: '8.0'
+      ENABLE_SCHEDULER: 'true'
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - '8000:8000'
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://localhost:8000/health || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - '3000:3000'
